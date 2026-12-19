@@ -22,7 +22,13 @@ export function pickTier(frameTimesMs, deviceRatio = 1) {
 }
 
 // The automatic choice only steps down (spec: "stepping down if it is slow"); Best is a manual choice.
-export const autoTier = frameTimesMs => (pickTier(frameTimesMs) === 'fast' ? 'fast' : 'balanced');
+// Auto never picks Best, and picks Balanced only with clear headroom (median ≤ 25 ms ≈ 40 fps);
+// a device that only just holds 30 fps on Balanced (her tablet: 33 ms) gets Fast.
+export function autoTier(frameTimesMs) {
+  if (!frameTimesMs || frameTimesMs.length < 30) return 'balanced';
+  const s = [...frameTimesMs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)] <= 25 ? 'balanced' : 'fast';
+}
 
 // A fixed set of real lights that move to the lamps nearest the camera. The scene's light count never
 // changes, so adding a lamp never makes three.js recompile every shader (seconds of freeze on Mali).
