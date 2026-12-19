@@ -3,7 +3,7 @@
 // update never calls notifyAppReady and the updater rolls it back by itself.
 import { checkForUpdate, WEB_BUILD } from './updates.js';
 import { load } from './state.js';
-import { createRenderer, chooseTier, pickTier, GFX_KEY, GFX_AUTO_KEY } from './render.js';
+import { createRenderer, chooseTier, autoTier, GFX_KEY, GFX_AUTO_KEY } from './render.js';
 import { createGame } from './game.js';
 import { createUI } from './ui.js';
 
@@ -32,7 +32,7 @@ function sample(now, dt) {
   if (now - sampleStart < 600) return;                 // let the house finish building and shaders compile
   sampling.push(dt);
   if (now - sampleStart > 3600) {
-    const t = pickTier(sampling, devicePixelRatio);
+    const t = autoTier(sampling);
     sampling = null;
     try { storage.setItem(GFX_AUTO_KEY, t); if (!storage.getItem(GFX_KEY)) storage.setItem(GFX_KEY, 'auto'); } catch (e) {}
     let set = 'auto'; try { set = storage.getItem(GFX_KEY) || 'auto'; } catch (e) {}

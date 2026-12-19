@@ -35,7 +35,8 @@ function legs(parent, w, d, h, inset, paint) {
 }
 const knob = (p, x, y, z) => M(p, sphere(0.018, 10, 8), 'brass', x, y, z);
 function lampLight(parent, y, power = 1, shade) {
-  const l = new THREE.PointLight('#ffb35c', 0.6 * power, 0, 2);
+  // A marker, not a real light: render.js moves a fixed pool of lights to the nearest markers.
+  const l = new THREE.Object3D();
   l.position.set(0, y, 0); l.userData.lamp = true; l.userData.power = power; l.userData.shade = shade;
   parent.add(l);
   return l;

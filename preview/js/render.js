@@ -21,6 +21,55 @@ export function pickTier(frameTimesMs, deviceRatio = 1) {
   return m <= 20 ? 'best' : m <= 33 ? 'balanced' : 'fast';
 }
 
+// The automatic choice only steps down (spec: "stepping down if it is slow"); Best is a manual choice.
+export const autoTier = frameTimesMs => (pickTier(frameTimesMs) === 'fast' ? 'fast' : 'balanced');
+
+// A fixed set of real lights that move to the lamps nearest the camera. The scene's light count never
+// changes, so adding a lamp never makes three.js recompile every shader (seconds of freeze on Mali).
+export const LAMP_POOL = 4;
+export function createLampPool(scene, n = LAMP_POOL) {
+  const lights = Array.from({ length: n }, () => {
+    const l = new THREE.PointLight('#ffb35c', 0, 0, 2);
+    l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002;
+    scene.add(l);
+    return l;
+  });
+  const v = new THREE.Vector3();
+  return {
+    lights,
+    update(marks, camPos, level) {
+      const near = nearestLamps(marks, camPos, n);
+      lights.forEach((l, i) => {
+        const m = near[i];
+        if (m) { m.getWorldPosition(v); l.position.copy(v); l.intensity = level * (m.userData.power ?? 1); }
+        else l.intensity = 0;
+      });
+    },
+  };
+}
+
+// Post-processing for Best. make() returns {composer, target}; drop() frees it all when leaving Best.
+export function createPostChain(make) {
+  let chain = null, pending = null, wanted = false;
+  const free = c => { for (const p of c.composer.passes || []) p.dispose?.(); c.composer.dispose?.(); c.target?.dispose?.(); };
+  return {
+    get active() { return !!chain; },
+    get composer() { return chain?.composer || null; },
+    async ensure() {
+      wanted = true;
+      if (chain) return chain;
+      pending ||= Promise.resolve(make()).then(c => { pending = null; if (!wanted) { free(c); return null; } chain = c; return c; });
+      return pending;
+    },
+    drop() {
+      wanted = false;
+      if (!chain) return;
+      free(chain);
+      chain = null;
+    },
+  };
+}
+
 // What to start with: a manual choice, a remembered automatic result, or measure (start Balanced).
 export function chooseTier(storage) {
   let set = null, auto = null;
@@ -74,9 +123,10 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.17; ground.receiveShadow = true;
   scene.add(ground);
 
-  const lamps = new Set();
+  const lamps = new Set();                       // lamp markers (Object3D with userData.lamp) from items
+  const pool = createLampPool(scene);
   let cur = tierSettings(tier), curName = TIERS.includes(tier) ? tier : 'balanced', evening = false;
-  let composer = null, gtao = null, houseRect = { x0: -8, x1: 8, z0: -6, z1: 6 }, lampTick = 0;
+  let houseRect = { x0: -8, x1: 8, z0: -6, z1: 6 }, lampTick = 0;
 
   function fitShadow() {
     const c = sun.shadow.camera, r = houseRect;
@@ -92,33 +142,25 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
     }
   }
 
-  async function ensurePost() {
-    if (composer) return;
+  const post = createPostChain(async () => {
     const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
       import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
       import('three/addons/postprocessing/GTAOPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
     const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
-    composer = new EffectComposer(renderer, target);
+    const composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
-    gtao = new GTAOPass(scene, camera, 1, 1);
+    const gtao = new GTAOPass(scene, camera, 1, 1);
     gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1, thickness: 1, scale: 1.2, samples: 16 });
     gtao.blendIntensity = 1;
     composer.addPass(gtao);
     composer.addPass(new OutputPass());
-    resize();
-  }
+    return { composer, target };
+  });
 
   function applyLamps() {
     const L = evening ? LOOK.evening : LOOK.day;
-    const on = new Set(nearestLamps(lamps, camera.position, cur.maxLamps));
-    for (const l of lamps) {
-      l.visible = on.has(l);
-      l.intensity = L.lamp * (l.userData.power ?? 1);
-      l.castShadow = cur.lampShadows && evening;
-      if (l.castShadow) { l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002; }
-      const shade = l.userData.shade;
-      if (shade) shade.emissiveIntensity = L.shade;
-    }
+    pool.update(lamps, camera.position, L.lamp);
+    for (const m of lamps) { const shade = m.userData.shade; if (shade) shade.emissiveIntensity = L.shade; }
   }
 
   function applyLook() {
@@ -136,22 +178,25 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
     curName = TIERS.includes(t) ? t : 'balanced';
     cur = tierSettings(curName);
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, cur.pixelRatio));
+    // Only the nearest lamp casts shadows, and only on Best (changes the shaders once, on a tier switch).
+    pool.lights.forEach((l, i) => (l.castShadow = cur.lampShadows && i === 0));
     fitShadow();
     applyLamps();
-    if (cur.post) ensurePost(); else resize();
+    if (cur.post) post.ensure().then(resize); else { post.drop(); resize(); }
   }
 
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
+    const composer = post.composer;
     if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
   }
 
   function render() {
-    // On Fast, the lit lamps follow the camera (checked a few times a second).
-    if (cur.maxLamps !== Infinity && lamps.size > cur.maxLamps && ++lampTick % 15 === 0) applyLamps();
-    if (cur.post && composer) composer.render(); else renderer.render(scene, camera);
+    // The pooled lights follow the lamps nearest the camera (checked a few times a second).
+    if (lamps.size > LAMP_POOL && ++lampTick % 15 === 0) applyLamps();
+    if (cur.post && post.composer) post.composer.render(); else renderer.render(scene, camera);
   }
 
   watchContext(canvas, { onLost: onContextLost, onRestored: onContextRestored });
@@ -164,7 +209,7 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
     setEvening(on) { evening = !!on; applyLook(); },
     setHouseRect(r) { houseRect = r; fitShadow(); },
     addLamp(l) { lamps.add(l); applyLamps(); },
-    removeLamp(l) { lamps.delete(l); },
+    removeLamp(l) { lamps.delete(l); applyLamps(); },
     clearLamps() { lamps.clear(); },
   };
   setTier(curName);
