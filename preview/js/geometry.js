@@ -1,12 +1,13 @@
 // Shape helpers shared by the catalog and the house builder. No DOM use, so they run in Node tests.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const GC = new Map();
 const cached = (key, make) => { let g = GC.get(key); if (!g) GC.set(key, (g = make())); return g; };
 
 // Rounded box; the radius is clamped so it never exceeds half the smallest side.
-export const rbox = (w, h, d, r = 0.03, seg = 3) =>
+export const rbox = (w, h, d, r = 0.03, seg = 2) =>
   cached(`rb|${w}|${h}|${d}|${r}|${seg}`, () => new RoundedBoxGeometry(w, h, d, seg, Math.max(0.0005, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001))));
 
 // Turned shape from [radius, y] points.
@@ -82,4 +83,53 @@ export function add(parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, 
   m.castShadow = m.receiveShadow = true;
   parent.add(m);
   return m;
+}
+
+// Merge every mesh under root into one mesh per (material, casts shadow). Returns
+// {meshes:[{geometry, material, cast, tint}], markers:[{pos, data}]} with positions relative to root.
+// Objects with userData.lamp become markers. Used to cut draw calls on the tablet.
+export function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m4 = new THREE.Matrix4();
+  const buckets = new Map(), markers = [];
+  root.traverse(o => {
+    if (o.userData.lamp) { markers.push({ pos: new THREE.Vector3().setFromMatrixPosition(m4.multiplyMatrices(inv, o.matrixWorld)), data: { ...o.userData } }); return; }
+    if (!o.isMesh || o.isInstancedMesh) return;
+    const sig = o.material.uuid + '|' + (o.castShadow ? 1 : 0);
+    let b = buckets.get(sig);
+    if (!b) buckets.set(sig, (b = { material: o.material, cast: o.castShadow, tint: false, geos: [] }));
+    b.tint ||= !!o.userData.tint;
+    let c = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    c.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld));
+    c.clearGroups();
+    b.geos.push(c);
+  });
+  const meshes = [...buckets.values()].map(b => {
+    // every part needs the same attributes: fill a missing uv with 0 and a missing colour with white
+    const want = new Set(b.geos.flatMap(g => Object.keys(g.attributes)).filter(k => ['position', 'normal', 'uv', 'color'].includes(k)));
+    for (const g of b.geos) {
+      for (const k of Object.keys(g.attributes)) if (!want.has(k)) g.deleteAttribute(k);
+      const n = g.attributes.position.count;
+      if (want.has('uv') && !g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      if (want.has('color') && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+      if (want.has('normal') && !g.attributes.normal) g.computeVertexNormals();
+    }
+    const geometry = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
+    if (b.geos.length > 1) b.geos.forEach(x => x.dispose());
+    return { geometry, material: b.material, cast: b.cast, tint: b.tint };
+  });
+  return { meshes, markers };
+}
+
+// Replace a group's meshes with merged ones (in place). Returns the new meshes.
+export function mergeInPlace(group) {
+  const { meshes } = mergeByMaterial(group);
+  const old = []; group.traverse(o => o !== group && o.isMesh && !o.isInstancedMesh && old.push(o));
+  old.forEach(o => o.parent.remove(o));
+  return meshes.map(p => {
+    const m = new THREE.Mesh(p.geometry, p.material);
+    m.castShadow = p.cast; m.receiveShadow = true; m.userData.tint = p.tint;
+    group.add(m);
+    return m;
+  });
 }

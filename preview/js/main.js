@@ -3,7 +3,8 @@
 // update never calls notifyAppReady and the updater rolls it back by itself.
 import { checkForUpdate, WEB_BUILD } from './updates.js';
 import { load } from './state.js';
-import { createRenderer, chooseTier, autoTier, GFX_KEY, GFX_AUTO_KEY } from './render.js';
+import { createRenderer, chooseTier, autoTier, tierSettings, GFX_KEY, GFX_AUTO_KEY } from './render.js';
+import { setMaterialQuality, materialQuality } from './materials.js';
 import { createGame } from './game.js';
 import { createUI } from './ui.js';
 
@@ -13,6 +14,12 @@ const params = new URLSearchParams(location.search);
 const S = load(storage) || { v: 1, portfolio: {}, cur: null };
 
 const first = chooseTier(storage);
+setMaterialQuality(tierSettings(first.tier).materials);   // before anything builds a material
+// Switching to a tier with a different material quality rebuilds everything: save the choice and reload.
+function applyTier(t) {
+  if (tierSettings(t).materials !== materialQuality()) { location.reload(); return; }
+  R.setTier(t);
+}
 let lost = false;
 const R = createRenderer($('#c'), {
   tier: first.tier,
@@ -36,18 +43,18 @@ function sample(now, dt) {
     sampling = null;
     try { storage.setItem(GFX_AUTO_KEY, t); if (!storage.getItem(GFX_KEY)) storage.setItem(GFX_KEY, 'auto'); } catch (e) {}
     let set = 'auto'; try { set = storage.getItem(GFX_KEY) || 'auto'; } catch (e) {}
-    if (set === 'auto') R.setTier(t);
+    if (set === 'auto') R.setTier(t);   // materials follow on the next launch
     ui.renderGfx();
   }
 }
 
-const ui = createUI(G, R, { storage, version: WEB_BUILD, measure });
+const ui = createUI(G, R, { storage, version: WEB_BUILD, measure, applyTier });
 
 // Optional frame-rate readout for the speed test (?fps).
 let fpsBox = null, fpsTimes = [], fpsN = 0;
 if (params.has('fps')) {
   fpsBox = $('#fps'); fpsBox.hidden = false;
-  fpsBox.addEventListener('click', e => { const b = e.target.closest('[data-tier]'); if (b) { R.setTier(b.dataset.tier); fpsTimes = []; } });
+  fpsBox.addEventListener('click', e => { const b = e.target.closest('[data-tier]'); if (b) { try { storage.setItem(GFX_KEY, b.dataset.tier); } catch (e) {} applyTier(b.dataset.tier); fpsTimes = []; } });
 }
 function fpsTick(dt) {
   fpsTimes.push(dt); if (fpsTimes.length > 90) fpsTimes.shift();

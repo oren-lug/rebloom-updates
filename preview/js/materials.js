@@ -313,13 +313,30 @@ function make(name) {
   throw new Error('unknown material ' + name);
 }
 
+// Material quality, set once at start from the graphics tier:
+//   full: as designed (sheen, clearcoat); lite: standard shading; flat: standard shading, no normal maps.
+let QUALITY = 'full';
+export function setMaterialQuality(q) { QUALITY = ['full', 'lite', 'flat'].includes(q) ? q : 'full'; }
+export const materialQuality = () => QUALITY;
+function lighten(m) {
+  if (QUALITY === 'full') return m;
+  if (m.isMeshPhysicalMaterial) {
+    const s = new THREE.MeshStandardMaterial();
+    for (const k of ['map', 'normalMap', 'roughness', 'metalness', 'transparent', 'opacity', 'depthWrite', 'side', 'emissiveIntensity', 'vertexColors']) s[k] = m[k];
+    s.color.copy(m.color); s.emissive.copy(m.emissive); s.normalScale.copy(m.normalScale);
+    m.dispose(); m = s;
+  }
+  if (QUALITY === 'flat') m.normalMap = null;
+  return m;
+}
+
 const MC = new Map();
 // A material by name, optionally recoloured (cached per name + colour). vc: use vertex colours (see crease).
 export function mat(name, colour, vc = false) {
-  const key = name + '|' + (colour || '') + '|' + (vc ? 1 : 0);
+  const key = QUALITY + '|' + name + '|' + (colour || '') + '|' + (vc ? 1 : 0);
   let m = MC.get(key);
   if (!m) {
-    m = make(name);
+    m = lighten(make(name));
     if (colour) m.color.set(colour);
     if (vc) m.vertexColors = true;
     MC.set(key, m);

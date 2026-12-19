@@ -22,7 +22,7 @@ function houseSvg(h, p) {
   return `<svg viewBox="0 0 92 72" aria-hidden="true"><rect x="0" y="62" width="92" height="10" rx="3" fill="${grass}"/><path d="${body}" fill="${ext}"/><path d="${roof}" fill="${h.roof}"/><rect x="40" y="46" width="12" height="18" rx="2" fill="#6b4a33"/><rect x="${h.id === 'seaside' ? 14 : 20}" y="42" width="12" height="10" rx="2" fill="#cfeaf7"/><rect x="${h.id === 'seaside' ? 66 : 60}" y="42" width="12" height="10" rx="2" fill="#cfeaf7"/>${p < 50 ? '<path d="M24 46l8 6M64 44l8 8" stroke="#6b5a40" stroke-width="2"/>' : ''}</svg>`;
 }
 
-export function createUI(G, R, { storage, version, measure }) {
+export function createUI(G, R, { storage, version, measure, applyTier }) {
   const S = G.S;
 
   /* ---------- home ---------- */
@@ -48,10 +48,10 @@ export function createUI(G, R, { storage, version, measure }) {
     const b = e.target.closest('[data-gfx]'); if (!b) return;
     const v = b.dataset.gfx;
     try { storage.setItem(GFX_KEY, v); } catch (e) {}
-    if (TIERS.includes(v)) R.setTier(v);
+    if (TIERS.includes(v)) applyTier(v);
     else {
       let auto = null; try { auto = storage.getItem(GFX_AUTO_KEY); } catch (e) {}
-      if (TIERS.includes(auto)) R.setTier(auto); else measure();
+      if (TIERS.includes(auto)) applyTier(auto); else measure();
     }
     renderGfx();
   });

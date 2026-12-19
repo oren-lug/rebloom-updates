@@ -7,10 +7,16 @@
 import * as THREE from 'three';
 import { rect, findDoors, DW, DH, WALL_H as H, GROUND_Y as GY } from './houses.js';
 import { mat, mix, rng, texSize } from './materials.js';
-import { rbox, sphere, cyl, lathe, scaleUV, add, contactShadow } from './geometry.js';
+import { rbox, sphere, cyl, lathe, scaleUV, add, contactShadow, mergeInPlace } from './geometry.js';
 import { buildItem } from './catalog.js';
 
 const T = 0.08;            // room wall thickness
+let PK = null;             // picket: a plain block with a pointed top (few triangles, ~600 of them per fence)
+function pk_geo() {
+  if (PK) return PK;
+  const s = new THREE.Shape(); s.moveTo(-0.035, -0.31); s.lineTo(0.035, -0.31); s.lineTo(0.035, 0.27); s.lineTo(0, 0.31); s.lineTo(-0.035, 0.27); s.lineTo(-0.035, -0.31);
+  return (PK = new THREE.ExtrudeGeometry(s, { depth: 0.025, bevelEnabled: false }).translate(0, 0, -0.0125));
+}
 const ET = 0.12;           // exterior wall thickness
 const HH = H + 0.06;       // exterior wall height
 
@@ -44,11 +50,13 @@ export function buildHouse(scene, house, hs, hooks = {}) {
   group.add(ground);
   const fnd = add(group, rbox(R.x1 - R.x0 + 0.5, 0.16, R.z1 - R.z0 + 0.5, 0.04), mat('stone', '#cbc3b5'), (R.x0 + R.x1) / 2, -0.08, (R.z0 + R.z1) / 2);
   fnd.castShadow = false; fnd.userData.room = 'garden';
-  const r0 = rng(house.id);
+  const r0 = rng(house.id), pathG = new THREE.Group();
   for (let z = R.z1 + 0.9; z < 15.5; z += 0.95) {
-    const s = add(group, lathe([[0, 0], [0.3, 0], [0.32, 0.02], [0.29, 0.05], [0, 0.05]], 20), mat('stone', '#d9d3c7'), (R.x0 + R.x1) / 2 + (r0() - 0.5) * 0.15, GY, z);
-    s.castShadow = false; s.rotation.y = r0() * 3; s.scale.set(1 + r0() * 0.15, 1, 0.9 + r0() * 0.15); s.userData.room = 'garden';
+    const s = add(pathG, lathe([[0, 0], [0.3, 0], [0.32, 0.02], [0.29, 0.05], [0, 0.05]], 20), mat('stone', '#d9d3c7'), (R.x0 + R.x1) / 2 + (r0() - 0.5) * 0.15, GY, z);
+    s.castShadow = false; s.rotation.y = r0() * 3; s.scale.set(1 + r0() * 0.15, 1, 0.9 + r0() * 0.15);
   }
+  mergeInPlace(pathG).forEach(m => (m.castShadow = false));
+  tag(pathG, 'garden'); group.add(pathG);
   H_.garden = { ground, fence: null, ext: [], junk: null };
 
   /* ---------- rooms ---------- */
@@ -75,16 +83,18 @@ export function buildHouse(scene, house, hs, hooks = {}) {
         slab.userData.wall = true;
         // The room side of the wall faces -out. In the group's local space that is local +z or -z.
         const inward = ox ? -ox : -oz;    // local z sign of the room side
-        const face = inward * (T / 2 + 0.008);
+        const face = inward * (T / 2 + 0.008), trimG = new THREE.Group();
+        g.add(trimG);
         if (!lintel) {
-          const sk = add(g, rbox(L, 0.09, 0.018, 0.006), mat('trim'), 0, 0.045, face);
+          const sk = add(trimG, rbox(L, 0.09, 0.018, 0.006), mat('trim'), 0, 0.045, face);
           sk.castShadow = false;
           // door trims on the ends that meet a door gap
           const leftDoor = pi > 0 && pieces[pi - 1][2] > 0, rightDoor = pi < pieces.length - 1 && pieces[pi + 1][2] > 0;
-          for (const [has, sx] of [[leftDoor, -1], [rightDoor, 1]]) if (has) add(g, rbox(0.07, DH + 0.04, 0.03, 0.01), mat('trim'), sx * (ox ? -1 : 1) * (L / 2 - 0.035), (DH + 0.04) / 2, face);
+          for (const [has, sx] of [[leftDoor, -1], [rightDoor, 1]]) if (has) add(trimG, rbox(0.07, DH + 0.04, 0.03, 0.01), mat('trim'), sx * (ox ? -1 : 1) * (L / 2 - 0.035), (DH + 0.04) / 2, face);
         } else {
-          add(g, rbox(L + 0.14, 0.07, 0.03, 0.01), mat('trim'), 0, 0.035, face);
+          add(trimG, rbox(L + 0.14, 0.07, 0.03, 0.01), mat('trim'), 0, 0.035, face);
         }
+        mergeInPlace(trimG);
         tag(g, rm.id);
         group.add(g);
         H_.cut.push({ mesh: g, out: [ox, oz], h: hh, y0, lintel, deco: [], ext: false, room: rm.id });
@@ -114,6 +124,7 @@ export function buildHouse(scene, house, hs, hooks = {}) {
       const cs = contactShadow(1.1, 0.85); cs.position.set(x, cs.position.y, z); g.add(cs);
     }
     { const [x, z] = rp(); add(g, rbox(1.6, 0.04, 0.18, 0.01), mat('floor:old'), x, 0.03, z, 0, r() * 3, 0.02); }
+    mergeInPlace(g);
     tag(g, rm.id);
     group.add(g);
     return g;
@@ -149,8 +160,8 @@ export function buildHouse(scene, house, hs, hooks = {}) {
     const material = old ? mat('grain', '#9a9182') : mat('paint', c);
     const spots = [];
     for (let i = -E; i <= E + 0.01; i += 1) { spots.push([i, -E], [-E, i], [E, i]); if (Math.abs(i) > 1.2) spots.push([i, E]); }
-    const post = new THREE.InstancedMesh(rbox(0.11, 0.9, 0.11, 0.04), material, spots.length);
-    const cap = new THREE.InstancedMesh(sphere(0.07, 10, 8), material, spots.length);
+    const post = new THREE.InstancedMesh(rbox(0.11, 0.9, 0.11, 0.03, 1), material, spots.length);
+    const cap = new THREE.InstancedMesh(sphere(0.07, 8, 5), material, spots.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
     spots.forEach(([x, z], i) => {
       e.set(old && r() < 0.25 ? (r() - 0.5) * 0.4 : 0, 0, old && r() < 0.25 ? (r() - 0.5) * 0.5 : 0); q.setFromEuler(e);
@@ -162,7 +173,7 @@ export function buildHouse(scene, house, hs, hooks = {}) {
     const pk = [];
     const side = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.floor(L / 0.22); for (let k = 1; k < n; k++) { const t = k / n; pk.push([x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, x1 === x0 ? Math.PI / 2 : 0]); } };
     side(-E, -E, E, -E); side(-E, -E, -E, E); side(E, -E, E, E); side(-E, E, -1.2, E); side(1.2, E, E, E);
-    const picket = new THREE.InstancedMesh(rbox(0.07, 0.62, 0.025, 0.02), material, pk.length);
+    const picket = new THREE.InstancedMesh(pk_geo(), material, pk.length);
     pk.forEach(([x, z, ry], i) => {
       e.set(old && r() < 0.15 ? (r() - 0.5) * 0.3 : 0, ry, 0); q.setFromEuler(e);
       m4.compose(new THREE.Vector3(x, GY + (old && r() < 0.1 ? 0.2 : 0.36), z), q, one); picket.setMatrixAt(i, m4);
@@ -188,8 +199,9 @@ export function buildHouse(scene, house, hs, hooks = {}) {
       // local frame: wall runs along x, outside is local +z
       g.rotation.y = ox ? (ox > 0 ? Math.PI / 2 : -Math.PI / 2) : (oz > 0 ? 0 : Math.PI);
       add(g, mine(wallGeo(len, HH, ET, 0, 1.5, HH)), sid);
-      const deco = [], o = ET / 2;
-      const d = (geo, m, lx, ly, lz) => { const mm = add(g, geo, m, lx, ly, lz); deco.push(mm); return mm; };
+      const o = ET / 2, decoG = new THREE.Group();
+      g.add(decoG);
+      const d = (geo, m, lx, ly, lz) => add(decoG, geo, m, lx, ly, lz);
       const n = Math.max(1, Math.floor(len / 3.2));
       for (let i = 0; i < n; i++) {
         const u = -len / 2 + len * (i + 0.5) / n;
@@ -209,6 +221,8 @@ export function buildHouse(scene, house, hs, hooks = {}) {
         d(sphere(0.04, 10, 8), mat('brass'), 0.3, 0.62, o + 0.08);
         d(rbox(1.2, 0.12, 0.45, 0.03), mat('stone', '#d9d3c7'), 0, -0.08, o + 0.24);
       }
+      mergeInPlace(decoG);
+      const deco = [decoG];
       tag(g, 'garden');
       group.add(g);
       H_.cut.push({ mesh: g, out: [ox, oz], h: HH, y0: 0, lintel: false, deco, ext: true, room: 'garden' });
@@ -250,6 +264,7 @@ export function buildHouse(scene, house, hs, hooks = {}) {
       add(leaf, rbox(0.82, L, 0.04, 0.012), mat('grain', '#c49a6c'), 0, L / 2, 0);
       for (const y of [0.32, 0.84]) for (const sz of [-1, 1]) add(leaf, rbox(0.6, 0.4, 0.012, 0.01), mat('grain', '#b68b5e'), 0, y, sz * 0.024);
       add(leaf, sphere(0.035, 10, 8), mat('brass'), -0.3, 0.55, 0.05);
+      mergeInPlace(leaf);
       const sill = add(group, rbox(D.v ? 0.18 : DW, 0.02, D.v ? DW : 0.18, 0.006), mat('grain', '#d9c3a0'), D.v ? D.at : D.c, 0.012, D.v ? D.c : D.at);
       tag(leaf, D.A); sill.userData.room = D.A;
       group.add(leaf);

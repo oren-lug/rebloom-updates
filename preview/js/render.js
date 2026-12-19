@@ -8,9 +8,9 @@ export const TIERS = ['best', 'balanced', 'fast'];
 export const GFX_KEY = 'rebloom-graphics', GFX_AUTO_KEY = 'rebloom-graphics-auto';
 
 const TIER = {
-  best:     { ao: true,  post: true,  sunShadow: 2048, lampShadows: true,  pixelRatio: 1.5,  houseOnlyShadows: false, maxLamps: Infinity },
-  balanced: { ao: false, post: false, sunShadow: 1024, lampShadows: false, pixelRatio: 1,    houseOnlyShadows: false, maxLamps: Infinity },
-  fast:     { ao: false, post: false, sunShadow: 512,  lampShadows: false, pixelRatio: 0.85, houseOnlyShadows: true,  maxLamps: 4 },
+  best:     { ao: true,  post: true,  sunShadow: 2048, lampShadows: true,  pixelRatio: 1.5,  houseOnlyShadows: false, lamps: 4, softShadows: true,  materials: 'full' },
+  balanced: { ao: false, post: false, sunShadow: 1024, lampShadows: false, pixelRatio: 1,    houseOnlyShadows: false, lamps: 4, softShadows: false, materials: 'lite' },
+  fast:     { ao: false, post: false, sunShadow: 512,  lampShadows: false, pixelRatio: 0.75, houseOnlyShadows: true,  lamps: 2, softShadows: false, materials: 'flat' },
 };
 export const tierSettings = t => ({ ...(TIER[t] || TIER.balanced) });
 
@@ -35,10 +35,15 @@ export function createLampPool(scene, n = LAMP_POOL) {
     return l;
   });
   const v = new THREE.Vector3();
+  let on = true, limit = n;
+  const show = () => lights.forEach((l, i) => (l.visible = on && i < limit));
   return {
     lights,
+    // Hidden lights are left out of the shaders, so lamps cost nothing in the day (one recompile per switch).
+    setOn(v) { on = !!v; show(); },
+    setLimit(k) { limit = Math.min(n, k); show(); },
     update(marks, camPos, level) {
-      const near = nearestLamps(marks, camPos, n);
+      const near = nearestLamps(marks, camPos, limit);
       lights.forEach((l, i) => {
         const m = near[i];
         if (m) { m.getWorldPosition(v); l.position.copy(v); l.intensity = level * (m.userData.power ?? 1); }
@@ -125,6 +130,7 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
 
   const lamps = new Set();                       // lamp markers (Object3D with userData.lamp) from items
   const pool = createLampPool(scene);
+  pool.setOn(false);
   let cur = tierSettings(tier), curName = TIERS.includes(tier) ? tier : 'balanced', evening = false;
   let houseRect = { x0: -8, x1: 8, z0: -6, z1: 6 }, lampTick = 0;
 
@@ -165,6 +171,7 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
 
   function applyLook() {
     const L = evening ? LOOK.evening : LOOK.day;
+    pool.setOn(evening);
     scene.background = new THREE.Color(L.sky);
     scene.fog = new THREE.Fog(L.sky, 45, 120);
     scene.environmentIntensity = L.env;
@@ -180,6 +187,8 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, cur.pixelRatio));
     // Only the nearest lamp casts shadows, and only on Best (changes the shaders once, on a tier switch).
     pool.lights.forEach((l, i) => (l.castShadow = cur.lampShadows && i === 0));
+    pool.setLimit(cur.lamps);
+    renderer.shadowMap.type = cur.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     fitShadow();
     applyLamps();
     if (cur.post) post.ensure().then(resize); else { post.drop(); resize(); }
@@ -195,7 +204,7 @@ export function createRenderer(canvas, { tier = 'balanced', onContextLost, onCon
 
   function render() {
     // The pooled lights follow the lamps nearest the camera (checked a few times a second).
-    if (lamps.size > LAMP_POOL && ++lampTick % 15 === 0) applyLamps();
+    if (evening && lamps.size > cur.lamps && ++lampTick % 15 === 0) applyLamps();
     if (cur.post && post.composer) post.composer.render(); else renderer.render(scene, camera);
   }
 

@@ -2,8 +2,8 @@
 // lathe shapes and spheres. Item space: origin on the floor at the item's centre, front facing +z.
 // Recolourable meshes carry userData.tint; lamps carry a PointLight with userData.lamp.
 import * as THREE from 'three';
-import { rbox, lathe, sphere, cyl, leafGeo, contactShadow, crease, add } from './geometry.js';
-import { mat, mix } from './materials.js';
+import { rbox, lathe, sphere, cyl, leafGeo, contactShadow, crease, add, mergeByMaterial } from './geometry.js';
+import { mat, mix, materialQuality } from './materials.js';
 
 export const CATS = ['Living', 'Bedroom', 'Kitchen', 'Bath', 'Fun'];
 
@@ -374,12 +374,31 @@ def('tramp', 'Trampoline', 'Garden', '#3fa7ff', [1.9, 1.9], (g, c) => {
 
 export const CATALOG = Object.freeze(D);
 
+// Merge an item's parts into one mesh per material (and per shadow setting): a bookshelf goes from ~60
+// draw calls to a handful. Results are cached per item, colour and material quality.
+const MERGED = new Map();
+function mergedParts(id, colour) {
+  const key = id + '|' + colour + '|' + materialQuality();
+  let parts = MERGED.get(key);
+  if (parts) return parts;
+  const g = new THREE.Group();
+  D[id].build(g, colour);
+  parts = mergeByMaterial(g);
+  MERGED.set(key, parts);
+  return parts;
+}
+
 // Build an item group. colour: the item's custom colour, or null for the default.
 export function buildItem(id, colour) {
   const d = D[id];
   if (!d) throw new Error('unknown item ' + id);
-  const g = new THREE.Group();
-  d.build(g, colour || d.colour);
+  const g = new THREE.Group(), parts = mergedParts(id, colour || d.colour);
+  for (const p of parts.meshes) {
+    const m = new THREE.Mesh(p.geometry, p.material);
+    m.castShadow = p.cast; m.receiveShadow = true; m.userData.tint = p.tint;
+    g.add(m);
+  }
+  for (const k of parts.markers) { const o = new THREE.Object3D(); o.position.copy(k.pos); Object.assign(o.userData, k.data); g.add(o); }
   g.add(contactShadow(d.footprint[0], d.footprint[1]));
   g.userData.type = id;
   return g;
