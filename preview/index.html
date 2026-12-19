@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Rebloom speed test</title>
+<meta name="claude:search" content="A free 3D home renovation game for kids. Pick an old fixer-upper house, spin the camera around a tilted dollhouse view, clear junk, paint walls, choose floors, place furniture and plant a garden. Renovated houses collect in a designer portfolio. Similar to home makeover and dollhouse decorating games.">
+<link href="vendor/fonts.css" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sky:light-dark(#cdeefe,#1b2446);--panel:light-dark(#ffffff,#2a2340);--ink:light-dark(#2a2340,#f6f1ff);--soft:light-dark(#f5effb,#3a3156);--line:light-dark(#e7def3,#4a4068);--mut:light-dark(#6b6385,#bdb3dc);--acc:#ff4f7b;--sun:#ffd34e;--ok:#25a86b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+h1,h2,h3{font-family:Fredoka,Nunito,sans-serif;margin:0;line-height:1.05}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:600 22px Fredoka,sans-serif;color:var(--mut);pointer-events:none}
+
+/* home */
+#home{position:fixed;inset:0;pointer-events:none;padding:max(20px,env(safe-area-inset-top)) 20px 20px max(20px,env(safe-area-inset-left))}
+#home .card{pointer-events:auto;width:min(470px,100%);max-height:100%;overflow:auto;background:var(--panel);border-radius:30px;padding:28px;box-shadow:0 20px 60px #2a234033}
+.badge{display:inline-block;margin:0 0 14px;padding:6px 12px;border-radius:99px;background:var(--sun);color:#3a2a00;font-weight:800;font-size:14px}
+#home h1{font-size:clamp(36px,6vw,50px);font-weight:700;color:var(--ink)}
+.lead{margin:10px 0 22px;color:var(--mut);font-size:17px}
+#home h2{font-size:21px;margin:22px 0 12px}
+.house{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:center;width:100%;text-align:left;padding:12px;border-radius:20px;background:var(--soft);margin-bottom:10px;border:2px solid transparent;transition:transform .15s}
+.house:hover,.house:focus-visible{border-color:var(--acc)}
+.house:active{transform:scale(.98)}
+.house svg{width:92px;height:72px;display:block}
+.house b{font:600 19px Fredoka,sans-serif;display:block}
+.house small{color:var(--mut);font-size:14px;display:block}
+.house .go{display:inline-block;margin-top:6px;padding:4px 12px;border-radius:99px;background:var(--acc);color:#fff;font-weight:800;font-size:14px}
+.pf{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.pf b{font:600 17px Fredoka,sans-serif}
+.bar{grid-column:1/-1;height:10px;border-radius:9px;background:var(--soft);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#ff9f68)}
+.empty{color:var(--mut);margin:0}
+
+/* play */
+.top{position:fixed;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;padding:max(12px,env(safe-area-inset-top)) 14px 0;pointer-events:none}
+.top>*{pointer-events:auto}
+.pill{background:var(--panel);border-radius:99px;box-shadow:0 6px 20px #2a234026;height:50px;display:flex;align-items:center}
+#back{padding:0 18px;font-weight:800}
+.tt{padding:0 18px;gap:12px;flex:0 1 auto}
+.tt b{font:600 18px Fredoka,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14px;color:var(--mut);white-space:nowrap}
+.prog .bar{width:80px;height:9px}
+.sp{flex:1}
+.cam{padding:0 4px}
+.cam button{width:44px;height:44px;border-radius:50%;font-size:22px;font-weight:800;line-height:1}
+.cam button:active{background:var(--soft)}
+.chips{position:fixed;left:14px;right:14px;top:calc(max(12px,env(safe-area-inset-top)) + 60px);display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;pointer-events:none;padding-bottom:6px}
+.chips button{pointer-events:auto;flex:none;height:44px;padding:0 16px;border-radius:99px;background:var(--panel);box-shadow:0 4px 14px #2a23401f;font-weight:800;font-size:15px;display:flex;align-items:center;gap:6px}
+.chips button[aria-pressed=true]{background:var(--acc);color:#fff}
+.chips .done{color:var(--ok)}
+.chips button[aria-pressed=true] .done{color:#fff}
+#panel{position:fixed;right:14px;top:calc(max(12px,env(safe-area-inset-top)) + 118px);bottom:14px;width:350px;background:var(--panel);border-radius:26px;box-shadow:0 16px 50px #2a234038;overflow:auto;padding:20px;overscroll-behavior:contain}
+.ph{display:flex;align-items:center;gap:10px}
+.ph h2{font-size:26px;flex:1}
+.x{width:44px;height:44px;border-radius:50%;background:var(--soft);font-size:24px;font-weight:800}
+#panel h3{font-size:16px;margin:18px 0 10px;color:var(--mut);font-family:Nunito,sans-serif;font-weight:800}
+.mut{color:var(--mut);margin:6px 0 0;font-size:15px}
+.steps{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:6px}
+.steps li{display:flex;gap:10px;align-items:center;font-weight:700;font-size:15px}
+.steps li::before{content:"";width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none}
+.steps li.ok{color:var(--mut);text-decoration:line-through}
+.steps li.ok::before{background:var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.2 3L15 6.5' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100%;border-color:var(--ok)}
+.big{width:100%;margin-top:16px;height:54px;border-radius:18px;background:var(--sun);color:#3a2a00;font:600 19px Fredoka,sans-serif;box-shadow:0 4px 0 #d9a800}
+.big:active{transform:translateY(3px);box-shadow:0 1px 0 #d9a800}
+.tabs{display:flex;gap:6px;margin-top:18px;background:var(--soft);padding:5px;border-radius:16px}
+.tabs button{flex:1;height:44px;border-radius:12px;font-weight:800;font-size:15px}
+.tabs button[aria-pressed=true]{background:var(--panel);box-shadow:0 2px 8px #2a23401f;color:var(--acc)}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:10px}
+.dot{aspect-ratio:1;border-radius:16px;background:var(--c);box-shadow:inset 0 0 0 1px #0000001a}
+.dot[aria-pressed=true]{outline:3px solid var(--acc);outline-offset:3px}
+.pats{display:flex;gap:8px;flex-wrap:wrap}
+.pats button{height:40px;padding:0 14px;border-radius:99px;background:var(--soft);font-weight:800;font-size:14px}
+.pats button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px}
+.tile{border-radius:18px;background:var(--soft);padding:6px 6px 8px;font-weight:800;font-size:13px;line-height:1.2;text-align:center;border:2px solid transparent}
+.tile[aria-pressed=true]{border-color:var(--acc)}
+.tile:active{transform:scale(.96)}
+.tile img,.tile i{display:block;width:100%;aspect-ratio:1;border-radius:13px;margin-bottom:6px;object-fit:cover;background:var(--panel)}
+.cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:14px 0 12px}
+.cats button{flex:none;height:40px;padding:0 14px;border-radius:99px;background:var(--soft);font-weight:800;font-size:14px}
+.cats button[aria-pressed=true]{background:var(--acc);color:#fff}
+.row{display:flex;gap:8px;margin-top:16px}
+.btn{flex:1;height:50px;border-radius:16px;background:var(--soft);font-weight:800}
+.btn.pri{background:var(--acc);color:#fff}
+#tip{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px 20px;border-radius:99px;box-shadow:0 8px 24px #2a234026;font-weight:700;font-size:15px;white-space:nowrap;pointer-events:none;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.8);background:var(--acc);color:#fff;font:600 26px Fredoka,sans-serif;padding:18px 30px;border-radius:24px;box-shadow:0 20px 50px #ff4f7b66;opacity:0;pointer-events:none;transition:.3s;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.cf{position:fixed;top:-20px;width:12px;height:16px;border-radius:3px;pointer-events:none;animation:fall 1.8s ease-in forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.6}}
+.seg{display:flex;gap:6px;background:var(--soft);padding:5px;border-radius:16px}
+.seg button{flex:1;height:42px;border-radius:12px;font-weight:800;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--panel);box-shadow:0 2px 8px #2a23401f;color:var(--acc)}
+#lost{position:fixed;inset:0;z-index:9;background:#2a2340e6;color:#fff;font:600 22px/1.4 Fredoka,sans-serif;text-align:center}
+#fps{position:fixed;right:10px;bottom:10px;z-index:8;background:#000000b3;color:#fff;padding:8px 10px;border-radius:12px;font:700 13px/1.5 system-ui,sans-serif}
+#fps button{margin:4px 4px 0 0;padding:4px 8px;border-radius:8px;background:#ffffff26;color:#fff;font-weight:700}
+#fps button[aria-pressed=true]{background:var(--acc)}
+@media(max-width:760px){
+ #panel{left:0;right:0;bottom:0;top:auto;width:auto;height:48vh;border-radius:26px 26px 0 0;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+ .prog .bar{display:none}
+ .tt b{display:none}
+ #home .card{padding:22px}
+}
+@media(prefers-reduced-motion:reduce){.cf{display:none}*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load">Building your houses…</div>
+
+<section id="home">
+  <div class="card">
+    <p class="badge">Free mode · everything unlocked</p>
+    <h1>Rebloom</h1>
+    <p class="lead">Pick a tired old house, fix it up, and make every room your own.</p>
+    <h2>Choose a fixer-upper</h2>
+    <div id="houses"></div>
+    <h2>My designer portfolio</h2>
+    <div id="port"></div>
+    <h2>Graphics</h2>
+    <div id="gfx" class="seg" role="group" aria-label="Graphics quality"></div>
+    <p id="gfxnow" class="empty" style="margin-top:6px;font-size:13px"></p>
+    <p id="ver" class="empty" style="margin-top:18px;font-size:13px"></p>
+  </div>
+</section>
+
+<section id="play" hidden>
+  <header class="top">
+    <button id="back" class="pill" aria-label="Back to houses">‹ Houses</button>
+    <div class="pill tt"><b id="hname"></b><span class="prog" id="prog"></span></div>
+    <div class="sp"></div>
+    <div class="pill cam">
+      <button data-cam="l" aria-label="Turn left">↺</button>
+      <button data-cam="r" aria-label="Turn right">↻</button>
+      <button data-cam="i" aria-label="Zoom in">+</button>
+      <button data-cam="o" aria-label="Zoom out">−</button>
+      <button data-cam="h" aria-label="See the whole house">⌂</button>
+    </div>
+    <button id="eveb" class="pill" style="padding:0 16px;font-weight:800">☾ Evening</button>
+    <button id="roofb" class="pill" style="padding:0 18px;font-weight:800">Hide roof</button>
+  </header>
+  <nav id="chips" class="chips" aria-label="Rooms"></nav>
+  <aside id="panel" hidden></aside>
+  <div id="tip">Tap the roof to peek inside · drag to spin · pinch to zoom</div>
+</section>
+<div id="toast"></div>
+<button id="lost" hidden>The picture stopped working.<br><b>Tap to reload</b></button>
+<div id="fps" hidden></div>
+
+<script src="demo.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
